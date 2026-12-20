@@ -1,0 +1,255 @@
+diff --git a/Oxygen/oxygenengine/source/oxygen/drawing/opengl/OpenGLDrawer.cpp b/Oxygen/oxygenengine/source/oxygen/drawing/opengl/OpenGLDrawer.cpp
+index 93b8dc8..5187775 100644
+--- a/Oxygen/oxygenengine/source/oxygen/drawing/opengl/OpenGLDrawer.cpp
++++ b/Oxygen/oxygenengine/source/oxygen/drawing/opengl/OpenGLDrawer.cpp
+@@ -376,6 +376,7 @@ namespace opengldrawer
+ 		OpenGLSpriteTextureManager mSpriteTextureManager;
+ 
+ 		Recti mCurrentViewport;
++		bool mRenderingToWindow = false;
+ 		Vec4f mPixelToViewSpaceTransform;	// Transformation from pixel-based coordinates view space, in the form: (x, y) = offset; (z, w) = scale
+ 
+ 		SamplingMode mCurrentSamplingMode = SamplingMode::POINT;
+@@ -384,6 +385,12 @@ namespace opengldrawer
+ 		std::vector<Recti> mScissorStack;
+ 		bool mInvalidScissorRegion = false;
+ 
++		void applyScissor(const Recti& scissorRect) const
++		{
++			const Recti rect = mRenderingToWindow ? FTX::Video->toDrawableRect(scissorRect) : scissorRect;
++			glScissor(rect.x, rect.y, std::max(rect.width, 0), std::max(rect.height, 0));
++		}
++
+ 		opengl::VertexArrayObject mMeshVAO;			// Always using the same instances with different contents -- TODO: Some kind of caching could be useful
+ 
+ 	private:
+@@ -449,7 +456,8 @@ void OpenGLDrawer::performRendering(const DrawCollection& drawCollection)
+ 
+ 				const Recti& viewport = dc.mViewport;
+ 				mInternal.mCurrentViewport = viewport;
+-				glViewport_Recti(viewport);
++				mInternal.mRenderingToWindow = true;
++				glViewport_Recti(FTX::Video->toDrawableRect(viewport));
+ 
+ 				// Flip vertically
+ 				mInternal.mPixelToViewSpaceTransform.x = -1.0f;
+@@ -469,6 +477,7 @@ void OpenGLDrawer::performRendering(const DrawCollection& drawCollection)
+ 
+ 				const Recti& viewport = dc.mViewport;
+ 				mInternal.mCurrentViewport = viewport;
++				mInternal.mRenderingToWindow = false;
+ 				glViewport_Recti(viewport);
+ 
+ 				mInternal.mPixelToViewSpaceTransform.x = -1.0f;
+@@ -694,7 +703,7 @@ void OpenGLDrawer::performRendering(const DrawCollection& drawCollection)
+ 				}
+ 				mInternal.mScissorStack.emplace_back(scissorRect);
+ 
+-				glScissor(scissorRect.x, scissorRect.y, std::max(scissorRect.width, 0), std::max(scissorRect.height, 0));
++				mInternal.applyScissor(scissorRect);
+ 				mInternal.mInvalidScissorRegion = scissorRect.empty();
+ 				break;
+ 			}
+@@ -710,7 +719,7 @@ void OpenGLDrawer::performRendering(const DrawCollection& drawCollection)
+ 				else
+ 				{
+ 					const Recti scissorRect = mInternal.mScissorStack.back();
+-					glScissor(scissorRect.x, scissorRect.y, std::max(scissorRect.width, 0), std::max(scissorRect.height, 0));
++					mInternal.applyScissor(scissorRect);
+ 					mInternal.mInvalidScissorRegion = scissorRect.empty();
+ 				}
+ 				break;
+diff --git a/Oxygen/oxygenengine/source/oxygen/drawing/opengl/OpenGLUpscaler.cpp b/Oxygen/oxygenengine/source/oxygen/drawing/opengl/OpenGLUpscaler.cpp
+index 0e94ab8..c41f159 100644
+--- a/Oxygen/oxygenengine/source/oxygen/drawing/opengl/OpenGLUpscaler.cpp
++++ b/Oxygen/oxygenengine/source/oxygen/drawing/opengl/OpenGLUpscaler.cpp
+@@ -63,6 +63,8 @@ void OpenGLUpscaler::renderImage(const Recti& rect, GLuint textureHandle, Vec2i
+ {
+ 	const Configuration::ScreenFilter& config = Configuration::instance().mScreenFilter;
+ 
++	const Recti outputRect = FTX::Video->toDrawableRect(rect);
++
+ 	// Select upscaler
+ 	const UpscalerDefinition::Variant* variant = nullptr;
+ 	Shader* upscaleShader = nullptr;
+@@ -152,7 +154,7 @@ void OpenGLUpscaler::renderImage(const Recti& rect, GLuint textureHandle, Vec2i
+ 		if (mType == Type::PIXEL)
+ 		{
+ 			// PixelFactor is at least 1.0f, which is basically bilinear sampling, infinity would be point sampling
+-			float pixelFactor = rect.height / (float)textureResolution.y;
++			float pixelFactor = outputRect.height / (float)textureResolution.y;
+ 			pixelFactor *= (config.mPixelVariant == 0) ? 1000.0f : (config.mPixelVariant == 1) ? 2.0f : 1.0f;
+ 			firstShader->setParam("PixelFactor", clamp(pixelFactor, 1.0f, 1000.0f));
+ 
+@@ -193,15 +195,15 @@ void OpenGLUpscaler::renderImage(const Recti& rect, GLuint textureHandle, Vec2i
+ 
+ 		secondShader->bind();
+ 		secondShader->setParam("GameResolution", Vec2f(textureResolution));
+-		secondShader->setParam("OutputSize", Vec2f(rect.getSize()));
++		secondShader->setParam("OutputSize", Vec2f(outputRect.getSize()));
+ 		secondShader->setTexture("MainTexture", mPass0Texture.getHandle(), GL_TEXTURE_2D);
+ 		secondShader->setTexture("OrigTexture", textureHandle, GL_TEXTURE_2D);
+ 	}
+ 
+ 	// Flip rect in y direction
+-	glViewport_Recti(Recti(rect.x, FTX::screenHeight() - rect.height - rect.y, rect.width, rect.height));
++	glViewport_Recti(FTX::Video->toDrawableRect(Recti(rect.x, FTX::screenHeight() - rect.height - rect.y, rect.width, rect.height)));
+ 	glDrawArrays(GL_TRIANGLES, 0, 6);
+-	glViewport_Recti(FTX::screenRect());
++	glViewport_Recti(FTX::Video->toDrawableRect(FTX::screenRect()));
+ 
+ 	secondShader->unbind();
+ 	OpenGLShader::resetLastUsedShader();
+diff --git a/Oxygen/oxygenengine/source/oxygen/engine/EngineMain.cpp b/Oxygen/oxygenengine/source/oxygen/engine/EngineMain.cpp
+index 6d5deca..ee21cb2 100644
+--- a/Oxygen/oxygenengine/source/oxygen/engine/EngineMain.cpp
++++ b/Oxygen/oxygenengine/source/oxygen/engine/EngineMain.cpp
+@@ -738,6 +738,9 @@ bool EngineMain::createWindow()
+ 		const int displayIndex = config.mDisplayIndex;
+ 
+ 		uint32 flags = useOpenGL ? SDL_WINDOW_OPENGL : 0;
++	#if defined(__EMSCRIPTEN__) && !defined(RMX_USE_SDL3)
++		flags |= SDL_WINDOW_ALLOW_HIGHDPI;
++	#endif
+ 		switch (config.mWindowMode)
+ 		{
+ 			case Configuration::WindowMode::WINDOWED:
+diff --git a/Oxygen/oxygenengine/source/oxygen/rendering/opengl/OpenGLRenderer.cpp b/Oxygen/oxygenengine/source/oxygen/rendering/opengl/OpenGLRenderer.cpp
+index a7710d4..2fa5da8 100644
+--- a/Oxygen/oxygenengine/source/oxygen/rendering/opengl/OpenGLRenderer.cpp
++++ b/Oxygen/oxygenengine/source/oxygen/rendering/opengl/OpenGLRenderer.cpp
+@@ -255,7 +255,7 @@ void OpenGLRenderer::renderGameScreen(const std::vector<Geometry*>& geometries)
+ 	glActiveTexture(GL_TEXTURE0);
+ 
+ 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
+-	glViewport_Recti(FTX::screenRect());
++	glViewport_Recti(FTX::Video->toDrawableRect(FTX::screenRect()));
+ 	glDisable(GL_SCISSOR_TEST);
+ }
+ 
+@@ -265,15 +265,15 @@ void OpenGLRenderer::renderDebugDraw(int debugDrawMode, const Recti& rect)
+ 	if (debugDrawMode <= PlaneManager::PLANE_W)
+ 	{
+ 		const Vec2i playfieldSize = mRenderParts.getPlaneManager().getPlayfieldSizeInPixels();
+-		glViewport_Recti(RenderUtils::getLetterBoxRect(rect, (float)playfieldSize.x / (float)playfieldSize.y));
++		glViewport_Recti(FTX::Video->toDrawableRect(RenderUtils::getLetterBoxRect(rect, (float)playfieldSize.x / (float)playfieldSize.y)));
+ 	}
+ 	else
+ 	{
+-		glViewport_Recti(RenderUtils::getLetterBoxRect(rect, 2.0f));
++		glViewport_Recti(FTX::Video->toDrawableRect(RenderUtils::getLetterBoxRect(rect, 2.0f)));
+ 	}
+ 
+ 	mInternal.mDebugDrawPlaneShader.draw(debugDrawMode, mRenderParts, mRenderResources);
+-	glViewport_Recti(FTX::screenRect());
++	glViewport_Recti(FTX::Video->toDrawableRect(FTX::screenRect()));
+ }
+ 
+ void OpenGLRenderer::blurGameScreen()
+diff --git a/librmx/source/rmxmedia/framework/VideoManager.cpp b/librmx/source/rmxmedia/framework/VideoManager.cpp
+index 3cc71e9..dbf50ae 100644
+--- a/librmx/source/rmxmedia/framework/VideoManager.cpp
++++ b/librmx/source/rmxmedia/framework/VideoManager.cpp
+@@ -109,6 +109,7 @@ namespace rmx
+ 		mVideoConfig = videoConfig;
+ 
+ 		SDL_GetWindowSize(mMainWindow, &mVideoConfig.mWindowRect.width, &mVideoConfig.mWindowRect.height);
++		updateDrawableSize();
+ 		SDL_ShowCursor(!videoConfig.mHideCursor);
+ 
+ 	#ifdef RMX_WITH_OPENGL_SUPPORT
+@@ -215,6 +216,7 @@ namespace rmx
+ 		mVideoConfig = videoconfig;
+ 		mMainWindow = window;
+ 		mInitialized = true;
++		updateDrawableSize();
+ 	}
+ 
+ 	void VideoManager::shutdown()
+@@ -237,11 +239,16 @@ namespace rmx
+ 	void VideoManager::reshape(int width, int height)
+ 	{
+ 		// Called e.g. when window size changed
+-		if (mVideoConfig.mWindowRect.width == width && mVideoConfig.mWindowRect.height == height)
+-			return;
++		const bool sizeChanged = (mVideoConfig.mWindowRect.width != width || mVideoConfig.mWindowRect.height != height);
++		const Vec2i previousDrawableSize = mDrawableSize;
+ 
+ 		mVideoConfig.mWindowRect.width = width;
+ 		mVideoConfig.mWindowRect.height = height;
++		updateDrawableSize();
++
++		if (!sizeChanged && mDrawableSize.x == previousDrawableSize.x && mDrawableSize.y == previousDrawableSize.y)
++			return;
++
+ 		mReshaped = true;
+ 	/*
+ 		// Reset video mode
+@@ -249,6 +256,39 @@ namespace rmx
+ 	*/
+ 	}
+ 
++	void VideoManager::updateDrawableSize()
++	{
++		Vec2i size = mVideoConfig.mWindowRect.getSize();
++		if (nullptr != mMainWindow)
++		{
++			Vec2i drawableSize(0, 0);
++		#ifdef RMX_USE_SDL3
++			SDL_GetWindowSizeInPixels(mMainWindow, &drawableSize.x, &drawableSize.y);
++		#else
++			SDL_GL_GetDrawableSize(mMainWindow, &drawableSize.x, &drawableSize.y);
++		#endif
++			if (drawableSize.x > 0 && drawableSize.y > 0)
++				size = drawableSize;
++		}
++		mDrawableSize = size;
++	}
++
++	Recti VideoManager::toDrawableRect(const Recti& rect) const
++	{
++		const Vec2i screenSize = mVideoConfig.mWindowRect.getSize();
++		if (screenSize.x <= 0 || screenSize.y <= 0 || mDrawableSize.x <= 0 || mDrawableSize.y <= 0 ||
++			(mDrawableSize.x == screenSize.x && mDrawableSize.y == screenSize.y))
++			return rect;
++
++		const double scaleX = (double)mDrawableSize.x / (double)screenSize.x;
++		const double scaleY = (double)mDrawableSize.y / (double)screenSize.y;
++		const int left   = roundToInt((double)rect.x * scaleX);
++		const int top    = roundToInt((double)rect.y * scaleY);
++		const int right  = roundToInt((double)(rect.x + rect.width) * scaleX);
++		const int bottom = roundToInt((double)(rect.y + rect.height) * scaleY);
++		return Recti(left, top, right - left, bottom - top);
++	}
++
+ 	void VideoManager::beginRendering()
+ 	{
+ 		if (mVideoConfig.mAutoClearScreen)
+diff --git a/librmx/source/rmxmedia/framework/VideoManager.h b/librmx/source/rmxmedia/framework/VideoManager.h
+index 92cbd84..d27ef51 100644
+--- a/librmx/source/rmxmedia/framework/VideoManager.h
++++ b/librmx/source/rmxmedia/framework/VideoManager.h
+@@ -44,6 +44,9 @@ namespace rmx
+ 		Vec2i getScreenSize() const				{ return mVideoConfig.mWindowRect.getSize(); }
+ 		const Recti& getScreenRect() const		{ return mVideoConfig.mWindowRect; }
+ 
++		Vec2i getDrawableSize() const			{ return mDrawableSize; }
++		Recti toDrawableRect(const Recti& rect) const;
++
+ 		bool reshaped() const					{ return mReshaped; }
+ 
+ 		void setPixelView();
+@@ -56,11 +59,13 @@ namespace rmx
+ 
+ 	private:
+ 		bool setVideoMode(const VideoConfig& videoConfig);
++		void updateDrawableSize();
+ 
+ 	private:
+ 		bool mInitialized = false;
+ 		VideoConfig mVideoConfig;
+ 		bool mReshaped = false;
++		Vec2i mDrawableSize = Vec2i(0, 0);
+ 
+ 		SDL_Window* mMainWindow = nullptr;
+ 		SDL_GLContext mOpenGLContext = nullptr;
