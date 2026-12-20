@@ -1,31 +1,99 @@
 (function () {
 	'use strict';
 
+	var DEFAULT_ASPECT = 16 / 9;
+	var SNAP_TOLERANCE = 0.03;
+
 	var canvas = null;
 	var running = false;
 	var lastW = 0, lastH = 0, pending = 0, dispatching = false;
+	var aspect = DEFAULT_ASPECT;
+	var counts = {}, candidate = '';
 
 	var css = document.createElement('style');
 	css.textContent =
 		'body.s3air-running,body.s3air-running html{overscroll-behavior:none;}' +
 		'html.s3air-running,html.s3air-running body{position:fixed;inset:0;width:100%;height:100%;margin:0;overflow:hidden;overscroll-behavior:none;background:#000;touch-action:none;}' +
 		'html.s3air-running #gameView{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#000;box-sizing:border-box;' +
-		'padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);' +
+		'padding:0 env(safe-area-inset-right,0px) 0 env(safe-area-inset-left,0px);' +
 		'}' +
-		'html.s3air-running #gameView canvas{display:block;max-width:100%;max-height:100%;margin:0;touch-action:none;outline:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;}';
+		'html.s3air-running #gameView canvas{display:block;flex:none;max-width:100%;max-height:100%;margin:0;touch-action:none;outline:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;}';
 	document.head.appendChild(css);
+
+	function noteViewport(ctx, x, y, w, h) {
+		var c = ctx.canvas;
+		if (!running || !c || c !== canvas) return;
+		if (x !== 0 || y !== 0) return;
+		if (w === c.width && h === c.height) return;
+		if (w < 256 || w > 1200 || h < 192 || h > 300) return;
+		var key = w + 'x' + h;
+		counts[key] = (counts[key] || 0) + 1;
+	}
+
+	function hookViewport(ctor) {
+		if (!ctor || !ctor.prototype || ctor.prototype.__s3airHooked) return;
+		var original = ctor.prototype.viewport;
+		ctor.prototype.viewport = function (x, y, w, h) {
+			noteViewport(this, x, y, w, h);
+			return original.apply(this, arguments);
+		};
+		ctor.prototype.__s3airHooked = true;
+	}
+
+	hookViewport(window.WebGLRenderingContext);
+	hookViewport(window.WebGL2RenderingContext);
+
+	function setGameSize(key) {
+		var parts = key.split('x');
+		var ratio = parseInt(parts[0], 10) / parseInt(parts[1], 10);
+		var next = Math.abs(ratio / DEFAULT_ASPECT - 1) < SNAP_TOLERANCE ? DEFAULT_ASPECT : ratio;
+		if (next !== aspect) {
+			aspect = next;
+			update();
+		}
+	}
+
+	function detect() {
+		if (!running) return;
+		var bestKey = '', bestCount = 0;
+		for (var key in counts) {
+			if (counts[key] > bestCount) {
+				bestKey = key;
+				bestCount = counts[key];
+			}
+		}
+		counts = {};
+		if (bestKey) {
+			if (bestKey !== candidate) {
+				candidate = bestKey;
+				setGameSize(candidate);
+			}
+		}
+		requestAnimationFrame(detect);
+	}
 
 	function update() {
 		pending = 0;
 		if (!running) return;
 		canvas = canvas || document.getElementById('canvas');
-		if (!canvas) return;
+		var view = document.getElementById('gameView');
+		if (!canvas || !view) return;
 
-		canvas.style.width = '100%';
-		canvas.style.height = '100%';
+		var cs = window.getComputedStyle(view);
+		var availW = view.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+		var availH = view.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0);
+		if (availW <= 0 || availH <= 0) return;
 
-		var r = canvas.getBoundingClientRect();
-		var cw = Math.round(r.width), ch = Math.round(r.height);
+		var w = availH * aspect, h = availH;
+		if (w > availW) {
+			w = availW;
+			h = availW / aspect;
+		}
+		var cw = Math.floor(w), ch = Math.floor(h);
+
+		canvas.style.width = cw + 'px';
+		canvas.style.height = ch + 'px';
+
 		if (cw !== lastW || ch !== lastH) {
 			lastW = cw; lastH = ch;
 			dispatching = true;
@@ -41,8 +109,10 @@
 	function start() {
 		running = true;
 		document.documentElement.classList.add('s3air-running');
+		canvas = document.getElementById('canvas');
 		update();
 		setTimeout(schedule, 100);
+		requestAnimationFrame(detect);
 	}
 
 	window.addEventListener('resize', schedule);
