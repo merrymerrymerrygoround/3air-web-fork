@@ -20,6 +20,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Get the latest Sonic 3 A.I.R source code
         run: git clone --depth 1 https://github.com/Eukaryot/sonic3air.git "$RUNNER_TEMP/sonic3air-main"
+      - name: Patch engine source (high-DPI)
+        run: git -C "$RUNNER_TEMP/sonic3air-main" apply --ignore-whitespace "$GITHUB_WORKSPACE/patches/high-dpi.patch"
       - name: Build
         run: bash build.sh "$RUNNER_TEMP/sonic3air-main"
       - uses: actions/configure-pages@v5
