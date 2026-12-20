@@ -8,7 +8,7 @@
 	var running = false;
 	var lastW = 0, lastH = 0, pending = 0, dispatching = false;
 	var aspect = DEFAULT_ASPECT;
-	var counts = {}, candidate = '', detectedSize = '', panel = null;
+	var counts = {}, candidate = '', detectedSize = '', panel = null, lastSync = 0;
 	var debug = /[?&]debug\b/.test(location.search);
 
 	var css = document.createElement('style');
@@ -65,8 +65,20 @@
 		}
 	}
 
+	function syncBacking() {
+		if (!canvas || !lastW || !lastH || !canvas.width || !canvas.height) return;
+		if (Math.abs(canvas.width / canvas.height - lastW / lastH) < 0.01) return;
+		var now = performance.now();
+		if (now - lastSync < 250) return;
+		lastSync = now;
+		dispatching = true;
+		try { window.dispatchEvent(new Event('resize')); } finally { dispatching = false; }
+	}
+
 	function detect() {
 		if (!running) return;
+		syncBacking();
+		showDebug(lastW, lastH);
 		var bestKey = '', bestCount = 0;
 		for (var key in counts) {
 			if (counts[key] > bestCount) {
