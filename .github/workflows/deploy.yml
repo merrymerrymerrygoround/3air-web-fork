@@ -1,0 +1,43 @@
+name: Build and deploy
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the latest Sonic 3 A.I.R source code
+        run: git clone --depth 1 https://github.com/Eukaryot/sonic3air.git "$RUNNER_TEMP/sonic3air-main"
+      - name: Build
+        run: bash build.sh "$RUNNER_TEMP/sonic3air-main"
+      - uses: actions/configure-pages@v5
+      - name: Stage site
+        run: |
+          mkdir "$RUNNER_TEMP/site"
+          cp index.html sonic3air_web.html sonic3air_web.js sonic3air_web.wasm sonic3air.data loader.js \
+             s3air-audio.js s3air-display.js worker.js manifest.json icon.png addToHome.png share.svg "$RUNNER_TEMP/site/"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
