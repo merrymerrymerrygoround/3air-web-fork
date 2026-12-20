@@ -1,3 +1,16 @@
+diff --git a/Oxygen/oxygenengine/source/oxygen/application/Configuration.cpp b/Oxygen/oxygenengine/source/oxygen/application/Configuration.cpp
+index 5e2f152..dd02d3e 100644
+--- a/Oxygen/oxygenengine/source/oxygen/application/Configuration.cpp
++++ b/Oxygen/oxygenengine/source/oxygen/application/Configuration.cpp
+@@ -248,7 +248,7 @@ Configuration::Configuration()
+ 
+ #if defined(PLATFORM_ANDROID) || defined(PLATFORM_WEB)
+ 	// Use a much larger default UI scale on mobile platforms, otherwise it's too finicky to interact with ImGui at all
+-	mDevMode.mUIScale = 2.5f;
++	mDevMode.mUIScale = 1.3f;
+ #endif
+ }
+ 
 diff --git a/Oxygen/oxygenengine/source/oxygen/drawing/opengl/OpenGLDrawer.cpp b/Oxygen/oxygenengine/source/oxygen/drawing/opengl/OpenGLDrawer.cpp
 index 93b8dc8..5187775 100644
 --- a/Oxygen/oxygenengine/source/oxygen/drawing/opengl/OpenGLDrawer.cpp
@@ -146,6 +159,46 @@ index a7710d4..2fa5da8 100644
  }
  
  void OpenGLRenderer::blurGameScreen()
+diff --git a/Oxygen/sonic3air/source/sonic3air/menu/options/OptionsMenu.cpp b/Oxygen/sonic3air/source/sonic3air/menu/options/OptionsMenu.cpp
+index 2e7f4bf..64aff82 100644
+--- a/Oxygen/sonic3air/source/sonic3air/menu/options/OptionsMenu.cpp
++++ b/Oxygen/sonic3air/source/sonic3air/menu/options/OptionsMenu.cpp
+@@ -754,6 +754,10 @@ void OptionsMenu::update(float timeElapsed)
+ 	//  -> Done here as the conditions can change at any time (incl. hotkeys)
+ 	const bool isSoftware = (Configuration::instance().mRenderMethod == Configuration::RenderMethod::SOFTWARE);
+ 	mOptionEntries[option::SCREEN_FILTER_INDEX].mGameMenuEntry->setInteractable(!isSoftware);
++	mOptionEntries[option::RENDERER].mGameMenuEntry->setInteractable(false);
++	mOptionEntries[option::FRAME_SYNC].mGameMenuEntry->setInteractable(false);
++	mOptionEntries[option::UPSCALING].mGameMenuEntry->setInteractable(false);
++	mOptionEntries[option::BACKDROP].mGameMenuEntry->setInteractable(false);
+ 	constexpr uint64 UPSCALER_HASH_PIXEL = rmx::constMurmur2_64("pixel");
+ 	constexpr uint64 UPSCALER_HASH_HQX   = rmx::constMurmur2_64("hqx");
+ 	mOptionEntries[option::SCREEN_FILTER_PIXEL_VARIANT].mGameMenuEntry->setVisible(!isSoftware && Configuration::instance().mScreenFilter.mUpscalerNameHash == UPSCALER_HASH_PIXEL);
+diff --git a/Oxygen/sonic3air/source/sonic3air/menu/options/OptionsMenuEntries.cpp b/Oxygen/sonic3air/source/sonic3air/menu/options/OptionsMenuEntries.cpp
+index a99d5c0..5593d76 100644
+--- a/Oxygen/sonic3air/source/sonic3air/menu/options/OptionsMenuEntries.cpp
++++ b/Oxygen/sonic3air/source/sonic3air/menu/options/OptionsMenuEntries.cpp
+@@ -201,8 +201,9 @@ void OptionsMenuEntry::renderInternal(RenderContext& renderContext_, const Color
+ 	else
+ 	{
+ 		// It's an actual options entry, with multiple options to choose from
+-		const bool canGoLeft  = !isDisabled && (mSelectedIndex > 0);
+-		const bool canGoRight = !isDisabled && (mSelectedIndex < mOptions.size() - 1);
++		const bool isLocked = (mData == option::RENDERER || mData == option::FRAME_SYNC || mData == option::UPSCALING || mData == option::BACKDROP);
++		const bool canGoLeft  = (!isDisabled || isLocked) && (mSelectedIndex > 0);
++		const bool canGoRight = (!isDisabled || isLocked) && (mSelectedIndex < mOptions.size() - 1);
+ 
+ 		const int center = mText.empty() ? baseX : (baseX + 88);
+ 		int arrowDistance = 75;
+@@ -222,7 +223,7 @@ void OptionsMenuEntry::renderInternal(RenderContext& renderContext_, const Color
+ 		const AudioCollection::AudioDefinition* audioDefinition = nullptr;
+ 		{
+ 			static const std::string TEXT_NOT_AVAILABLE = "not available";
+-			const std::string* text = (isDisabled && mData != option::RENDERER) ? &TEXT_NOT_AVAILABLE : &mOptions[mSelectedIndex].mText;
++			const std::string* text = (isDisabled && !isLocked) ? &TEXT_NOT_AVAILABLE : &mOptions[mSelectedIndex].mText;
+ 			if (mData == option::SOUND_TEST)
+ 			{
+ 				audioDefinition = renderContext.mOptionsMenu->getSoundTestAudioDefinition(selected().mValue);
 diff --git a/librmx/source/rmxmedia/framework/VideoManager.cpp b/librmx/source/rmxmedia/framework/VideoManager.cpp
 index 3cc71e9..dbf50ae 100644
 --- a/librmx/source/rmxmedia/framework/VideoManager.cpp
