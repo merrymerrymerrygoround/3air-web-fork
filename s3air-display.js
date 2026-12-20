@@ -18,6 +18,7 @@
 
 	var css = document.createElement('style');
 	css.textContent =
+		'#canvas{width:100vw;height:100vh;}' +
 		'body.s3air-running,body.s3air-running html{overscroll-behavior:none;}' +
 		'html.s3air-running,html.s3air-running body{position:fixed;inset:0;width:100%;height:100%;margin:0;overflow:hidden;overscroll-behavior:none;background:#000;touch-action:none;}' +
 		'html.s3air-running #gameView{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#000;box-sizing:border-box;padding:0;}' +
