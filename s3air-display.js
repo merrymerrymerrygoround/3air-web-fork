@@ -8,14 +8,15 @@
 	var running = false;
 	var lastW = 0, lastH = 0, pending = 0, dispatching = false;
 	var aspect = DEFAULT_ASPECT;
-	var counts = {}, candidate = '';
+	var counts = {}, candidate = '', detectedSize = '', panel = null;
+	var debug = /[?&]debug\b/.test(location.search);
 
 	var css = document.createElement('style');
 	css.textContent =
 		'body.s3air-running,body.s3air-running html{overscroll-behavior:none;}' +
 		'html.s3air-running,html.s3air-running body{position:fixed;inset:0;width:100%;height:100%;margin:0;overflow:hidden;overscroll-behavior:none;background:#000;touch-action:none;}' +
 		'html.s3air-running #gameView{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#000;box-sizing:border-box;' +
-		'padding:0 env(safe-area-inset-right,0px) 0 env(safe-area-inset-left,0px);' +
+		'padding:0;' +
 		'}' +
 		'html.s3air-running #gameView canvas{display:block;flex:none;max-width:100%;max-height:100%;margin:0;touch-action:none;outline:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;}';
 	document.head.appendChild(css);
@@ -43,7 +44,18 @@
 	hookViewport(window.WebGLRenderingContext);
 	hookViewport(window.WebGL2RenderingContext);
 
+	function showDebug(cw, ch) {
+		if (!debug) return;
+		if (!panel) {
+			panel = document.createElement('div');
+			panel.style.cssText = 'position:fixed;left:4px;top:4px;z-index:99999;padding:2px 6px;background:rgba(0,0,0,.7);color:#0f0;font:12px monospace;pointer-events:none;white-space:pre;';
+			document.body.appendChild(panel);
+		}
+		panel.textContent = 'game ' + (detectedSize || '?') + '  aspect ' + aspect.toFixed(3) + '\nbox ' + cw + 'x' + ch + '  canvas ' + canvas.width + 'x' + canvas.height;
+	}
+
 	function setGameSize(key) {
+		detectedSize = key;
 		var parts = key.split('x');
 		var ratio = parseInt(parts[0], 10) / parseInt(parts[1], 10);
 		var next = Math.abs(ratio / DEFAULT_ASPECT - 1) < SNAP_TOLERANCE ? DEFAULT_ASPECT : ratio;
@@ -93,6 +105,7 @@
 
 		canvas.style.width = cw + 'px';
 		canvas.style.height = ch + 'px';
+		showDebug(cw, ch);
 
 		if (cw !== lastW || ch !== lastH) {
 			lastW = cw; lastH = ch;
